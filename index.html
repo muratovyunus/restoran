@@ -69,6 +69,10 @@ input:focus,select:focus,textarea:focus{background:#fff;border-color:var(--accen
 .mini{font-size:12px;color:var(--mute)}
 .pill{border:0;background:var(--gray);border-radius:100px;padding:6px 14px;font-weight:500;cursor:pointer;font-size:13px}
 .pill:hover{background:var(--accent-soft)}
+.vat{display:flex;gap:8px;flex-wrap:wrap}
+.vat button{border:0;background:var(--gray);border-radius:16px;min-width:96px;min-height:48px;padding:0 22px;font-weight:600;cursor:pointer}
+.vat button:hover{background:var(--accent-soft)}
+.vat button.on{background:var(--accent)}
 
 /* график */
 .sched{display:flex;flex-direction:column;gap:6px}
@@ -275,7 +279,8 @@ const URLS = {};
 async function fileURL(f){ if (!f) return ''; if (!f.key && f.url) return f.url; if (URLS[f.key]) return URLS[f.key]; const b = await IDB.get(f.key); if (!b) return ''; return (URLS[f.key] = URL.createObjectURL(b)); }
 
 /* ================= состояние ================= */
-const blankInfo = () => ({name:'',type:'',cuisine:'',city:'',addresses:[''],sched:DAYS.map(() => ({on:true, from:'10:00', to:'23:00'})),cook:'',owner:'',director:'',dirPhone:'',dirEmail:'',urg1:'',urg2:'',accPhone:'',accEmail:'',inn:'',legal:'',guv:null,mfo:'',account:'',regCode:'',menuPh:[]});
+const VATS = ['Не плательщик НДС','6%','12%'];
+const blankInfo = () => ({name:'',type:'',cuisine:'',city:'',addresses:[''],sched:DAYS.map(() => ({on:true, from:'10:00', to:'23:00'})),cook:'',owner:'',director:'',dirPhone:'',dirEmail:'',urg1:'',urg2:'',accPhone:'',accEmail:'',inn:'',legal:'',vat:'',guv:null,mfo:'',account:'',regCode:'',menuPh:[]});
 const blankDish = o => Object.assign({id:uid(),cat:'',name:'',weight:'',wunit:'г',price:'',ingr:'',photo:null,tax:'',taxManual:false}, o||{});
 const S = {tab:'info', info:blankInfo(), dishes:[], sel:null, q:''};
 const touched = new Set();
@@ -301,6 +306,7 @@ const INFO = [
  {k:'accPhone', t:'Телефон бухгалтерии', req:1, v:i => i.accPhone && !phoneOK(i.accPhone) ? 'Номер в формате +998 XX XXX XX XX' : ''},
  {k:'accEmail', t:'Почта бухгалтерии', req:1, v:i => i.accEmail && !emailOK(i.accEmail) ? 'Проверьте адрес почты' : ''},
  {k:'inn', t:'ИНН / ПИНФЛ', req:1, v:i => { const d = digits(i.inn); return i.inn && !(d.length === 9 || d.length === 14) ? 'ИНН — 9 цифр, ПИНФЛ — 14 цифр' : ''; }},
+ {k:'vat', t:'Ставка НДС', req:1, v:i => i.vat ? '' : 'Выберите ставку НДС'},
  {k:'guv', t:'Гувахнома (файл)', req:1, v:i => i.guv ? '' : 'Загрузите фото или скан гувахномы'},
  {k:'mfo', t:'МФО банка', req:1, v:i => i.mfo && digits(i.mfo).length !== 5 ? 'МФО — 5 цифр' : ''},
  {k:'account', t:'Расчётный счёт', req:1, v:i => i.account && digits(i.account).length !== 20 ? 'Расчётный счёт — 20 цифр' : ''},
@@ -308,7 +314,7 @@ const INFO = [
  {k:'regCode', t:'Регистрационный код налогоплательщика', req:1, v:i => i.regCode && /\D/.test(i.regCode.replace(/\s/g,'')) ? 'Только цифры' : ''}
 ];
 const emptyVal = (i, k) => { const v = i[k]; if (Array.isArray(v)) return !v.length || (k === 'addresses' && !v.some(a => String(a).trim())); if (v && typeof v === 'object') return false; return !String(v||'').trim(); };
-function infoErrors(){ const i = S.info, e = {}; for (const f of INFO){ if (f.req && emptyVal(i, f.k) && !['addresses','sched','guv','menuPh'].includes(f.k)) { e[f.k] = 'Заполните поле'; continue; } const m = f.v ? f.v(i) : ''; if (m) e[f.k] = m; } return e; }
+function infoErrors(){ const i = S.info, e = {}; for (const f of INFO){ if (f.req && emptyVal(i, f.k) && !['addresses','sched','guv','menuPh','vat'].includes(f.k)) { e[f.k] = 'Заполните поле'; continue; } const m = f.v ? f.v(i) : ''; if (m) e[f.k] = m; } return e; }
 function dishErrors(d){
   const e = {};
   if (!d.cat) e.cat = 'Выберите категорию';
@@ -426,6 +432,7 @@ function renderInfo(){
    <div class="grid">
     <div class="c6">${fld('ИНН / ПИНФЛ','',1,inp('inn','ИНН — 9 цифр, ПИНФЛ — 14 цифр','text','inputmode="numeric"'))}<div id="innSt"></div></div>
     <div class="c6">${fld('Юридическое название','',0,inp('legal','Например: "PLOV CENTR" MCHJ'),'Заполнится само по ИНН. Если не нашлось — впишите вручную')}</div>
+    <div class="c12">${fld('НДС','',1,`<div class="vat">${VATS.map(v => `<button type="button" data-vat="${v}" class="${v===i.vat?'on':''}" aria-pressed="${v===i.vat}">${v}</button>`).join('')}</div><div class="msg" data-m="vat"></div>`,'Выберите ставку НДС вашего юридического лица')}</div>
    </div></div>
 
   <div class="card"><h2>О ресторане</h2><p class="lead">Эти данные увидят покупатели в Яндекс Еде.</p>
@@ -537,6 +544,7 @@ function bindInfo(){
     const t = e.target.closest('button,.drop'); if (!t) return; const i = S.info;
     if (t.id === 'bAddAddr'){ i.addresses.push(''); save(); renderInfo(); setTimeout(() => { const a = $$('[data-addr]'); a[a.length-1].focus(); }, 30); }
     else if (t.dataset.deladdr != null){ i.addresses.splice(+t.dataset.deladdr, 1); save(); renderInfo(); }
+    else if (t.dataset.vat){ i.vat = t.dataset.vat; touched.add('i:vat'); save(); $$('[data-vat]').forEach(b => { b.classList.toggle('on', b === t); b.setAttribute('aria-pressed', b === t); }); refreshInfo(); }
     else if (t.dataset.cook){ i.cook = t.dataset.cook; touched.add('i:cook'); save(); renderInfo(); }
     else if (t.id === 'bSchedAll'){ const m = i.sched[0]; i.sched = i.sched.map(() => ({on:m.on, from:m.from, to:m.to})); touched.add('i:sched'); save(); renderInfo(); toast('График понедельника скопирован на все дни'); }
     else if (t.id === 'bSched24'){ i.sched = i.sched.map(() => ({on:true, from:'00:00', to:'23:59'})); touched.add('i:sched'); save(); renderInfo(); }
@@ -801,6 +809,7 @@ async function exportNow(force){
     const sched = i.sched.map((d,n) => `${DSH[n]}: ${d.on ? (d.from === '00:00' && d.to === '23:59' ? 'круглосуточно' : d.from + '–' + d.to) : 'выходной'}`).join('; ');
     const ans = [i.name, i.type, i.cuisine, i.city, i.addresses.map(a => a.trim()).filter(Boolean).join('; '), sched, i.cook ? i.cook + ' мин' : '', i.owner, i.director, fmtPhone(i.dirPhone), i.dirEmail, [i.urg1, i.urg2].filter(Boolean).map(fmtPhone).join(', '), fmtPhone(i.accPhone), i.accEmail, String(i.legal||'').trim(), digits(i.inn), guv, digits(i.mfo), digits(i.account), menu.join(', '), String(i.regCode||'').trim()];
     const infoRows = TPL.map((q, n) => [q, n === 0 ? (ans[0] || 'Ответы ') : ans[n]]);
+    infoRows.push(['Ставка НДС', i.vat || '']);
     const mrows = [['Категория','Блюдо','Вес','Цена','Ингредиенты','Фото','ИКПУ']];
     const ds = S.dishes.filter(d => !dishEmpty(d));
     for (let n = 0; n < ds.length; n++){
